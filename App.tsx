@@ -5,9 +5,10 @@ import {
 } from "react-native";
 import { BlurView } from "expo-blur";
 import { LinearGradient } from "expo-linear-gradient";
+import * as Linking from "expo-linking";
 import * as WebBrowser from "expo-web-browser";
-import * as AuthSession from "expo-auth-session";
 import { supabase, isSupabaseConfigured } from "./src/lib/supabase";
+import type { Session } from "@supabase/supabase-js";
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -122,7 +123,7 @@ function Settings({setTab}:any) {
  const rows=[["♙","Edit profil","Atur foto, avatar, bio, dan sampul"],["🔒","Privasi dan keamanan","Kontrol akun dan visibilitas"],["♧","Notifikasi","Atur pemberitahuan"],["◈","Tampilan","Liquid Glass dan aksen ungu"],["ⓘ","About TayaWidget","Informasi aplikasi dan kredit"]];
  return <ScrollView contentContainerStyle={styles.page}><ScreenTitle title="Pengaturan" subtitle="Atur pengalaman TayaWidget kamu."/>
   {rows.map(([ic,t,d])=><TouchableOpacity key={t} onPress={()=>t.startsWith("About")?setTab("About"):Alert.alert(t,"Pengaturan ini akan diaktifkan pada tahap pengembangan berikutnya.")}><Glass style={styles.settingRow}><Text style={styles.settingIcon}>{ic}</Text><View style={{flex:1,gap:3}}><Text style={styles.name}>{t}</Text><Text style={styles.muted}>{d}</Text></View><Text style={styles.muted}>›</Text></Glass></TouchableOpacity>)}
-  <TouchableOpacity onPress={()=>Alert.alert("Keluar akun","Yakin ingin keluar?",[{text:"Batal",style:"cancel"},{text:"Keluar",style:"destructive",onPress:async()=>{await supabase?.auth.signOut();}}])}><Glass style={styles.settingRow}><Text style={styles.settingIcon}>⇥</Text><Text style={[styles.name,{color:"#FCA5A5",flex:1}]}>Keluar dari akun</Text><Text style={styles.muted}>›</Text></Glass></TouchableOpacity>
+  <TouchableOpacity onPress={()=>Alert.alert("Keluar akun","Yakin ingin keluar?",[{text:"Batal",style:"cancel"},{text:"Keluar",style:"destructive",onPress:async()=>{await supabase?.auth.signOut();}}])}><Glass style={styles.settingRow}><Text style={styles.settingIcon}>↪</Text><Text style={styles.name}>Keluar dari akun</Text></Glass></TouchableOpacity>
   <Text style={styles.version}>TayaWidget v0.3.1 · by Tama-ID</Text>
  </ScrollView>;
 }
@@ -150,21 +151,21 @@ function AuthScreen() {
  const [step,setStep]=useState<"email"|"otp">("email");
  const [busy,setBusy]=useState(false);
  const [message,setMessage]=useState("");
- const redirectTo=AuthSession.makeRedirectUri({scheme:"tayawidget"});
- const sendCode=async()=>{
+ const redirectTo=Linking.createURL("auth/callback");
+ const sendOtp=async()=>{
   const clean=email.trim().toLowerCase();
-  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)){setMessage("Masukkan alamat email yang valid.");return;}
+  if(!clean || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)){setMessage("Masukkan alamat email yang valid.");return;}
   if(!supabase){setMessage("Supabase belum dikonfigurasi. Periksa file .env.");return;}
   setBusy(true);setMessage("");
-  const {error}=await supabase.auth.signInWithOtp({email:clean,options:{shouldCreateUser:true,emailRedirectTo:redirectTo}});
+  const {error}=await supabase.auth.signInWithOtp({email:clean,options:{shouldCreateUser:true}});
   setBusy(false);
   if(error){setMessage(error.message);return;}
-  setStep("otp");setMessage("Kode OTP telah dikirim ke email. Periksa Inbox atau folder Spam.");
+  setStep("otp");setMessage("Kode verifikasi telah diminta. Periksa inbox dan folder spam.");
  };
- const verifyCode=async()=>{
-  if(!supabase){setMessage("Supabase belum dikonfigurasi.");return;}
-  const token=otp.trim().replace(/\s/g,"");
-  if(!/^\d{6}$/.test(token)){setMessage("Masukkan kode OTP 6 digit.");return;}
+ const verifyOtp=async()=>{
+  if(!supabase)return;
+  const token=otp.replace(/\D/g,"").slice(0,6);
+  if(token.length!==6){setMessage("Masukkan kode OTP 6 digit.");return;}
   setBusy(true);setMessage("");
   const {error}=await supabase.auth.verifyOtp({email:email.trim().toLowerCase(),token,type:"email"});
   setBusy(false);
@@ -176,53 +177,67 @@ function AuthScreen() {
   try{
    const {data,error}=await supabase.auth.signInWithOAuth({provider:"google",options:{redirectTo,skipBrowserRedirect:true}});
    if(error)throw error;
-   if(!data?.url)throw new Error("URL login Google tidak tersedia.");
+   if(!data.url)throw new Error("URL login Google tidak tersedia.");
    const result=await WebBrowser.openAuthSessionAsync(data.url,redirectTo);
-   if(result.type!=="success"||!("url" in result))return;
-   const returned=new URL(result.url);
-   const hash=new URLSearchParams(returned.hash.replace(/^#/,""));
-   const access_token=hash.get("access_token")||returned.searchParams.get("access_token");
-   const refresh_token=hash.get("refresh_token")||returned.searchParams.get("refresh_token");
-   if(!access_token||!refresh_token)throw new Error("Token Google tidak ditemukan. Coba lagi.");
-   const {error:setError}=await supabase.auth.setSession({access_token,refresh_token});
-   if(setError)throw setError;
+   if(result.type==="success" && result.url){
+    const callback=new URL(result.url);
+    const code=callback.searchParams.get("code");
+    if(code){
+     const {error:exchangeError}=await supabase.auth.exchangeCodeForSession(code);
+     if(exchangeError)throw exchangeError;
+    } else {
+     const hash=new URLSearchParams(callback.hash.replace(/^#/,""));
+     const access_token=hash.get("access_token"), refresh_token=hash.get("refresh_token");
+     if(access_token && refresh_token){
+      const {error:setError}=await supabase.auth.setSession({access_token,refresh_token});
+      if(setError)throw setError;
+     } else throw new Error("Callback Google tidak membawa kode sesi. Periksa URL redirect Supabase.");
+    }
+   } else if(result.type==="cancel" || result.type==="dismiss") {
+    setMessage("Login Google dibatalkan.");
+   }
   }catch(e:any){setMessage(e?.message||"Login Google gagal.");}
   finally{setBusy(false);}
  };
  return <SafeAreaView style={styles.safe}>
   <StatusBar barStyle="light-content" backgroundColor={C.bg}/>
-  <ScrollView contentContainerStyle={[styles.page,{flexGrow:1,justifyContent:"center"}]}>
-   <View style={{alignItems:"center",gap:10,marginBottom:22}}><Logo size={86}/><Text style={styles.aboutBrand}>Taya<Text style={{color:C.purple}}>Widget</Text></Text><Text style={styles.muted}>Your Space, Your Identity</Text></View>
+  <View style={{flex:1,justifyContent:"center",padding:24,gap:18}}>
+   <View style={{alignItems:"center",gap:10,marginBottom:12}}><Logo size={86}/><Text style={styles.aboutBrand}>Taya<Text style={{color:C.purple}}>Widget</Text></Text><Text style={styles.muted}>Your Space, Your Identity</Text></View>
    <Glass style={{padding:20,gap:14}}>
     <Text style={styles.sectionTitle}>{step==="email"?"Selamat datang":"Verifikasi email"}</Text>
-    <Text style={styles.muted}>{step==="email"?"Masuk atau buat akun dengan email, tanpa nomor HP dan SMS.":"Masukkan kode 6 digit yang dikirim ke "+email+"."}</Text>
+    <Text style={styles.muted}>{step==="email"?"Masuk atau buat akun dengan email, atau lanjutkan menggunakan Google.":"Masukkan kode OTP 6 digit yang dikirim ke "+email+"."}</Text>
     {step==="email"? <TextInput value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" placeholder="Alamat email" placeholderTextColor="#9C8EAD" style={styles.search}/>:
-     <><TextInput value={otp} onChangeText={setOtp} keyboardType="number-pad" maxLength={6} placeholder="Kode OTP 6 digit" placeholderTextColor="#9C8EAD" style={styles.search}/><TouchableOpacity onPress={()=>{setStep("email");setOtp("");setMessage("");}}><Text style={styles.purpleText}>Ganti email</Text></TouchableOpacity></>}
-    <TouchableOpacity disabled={busy} onPress={step==="email"?sendCode:verifyCode} style={{padding:15,borderRadius:15,alignItems:"center",backgroundColor:"#8B35D1",opacity:busy?.6:1}}><Text style={{color:"white",fontWeight:"900"}}>{busy?"Memproses...":step==="email"?"Kirim kode OTP":"Verifikasi & masuk"}</Text></TouchableOpacity>
-    <View style={{flexDirection:"row",alignItems:"center",gap:10}}><View style={{height:1,backgroundColor:C.line,flex:1}}/><Text style={styles.muted}>ATAU</Text><View style={{height:1,backgroundColor:C.line,flex:1}}/></View>
-    <TouchableOpacity disabled={busy} onPress={googleLogin} style={{padding:14,borderRadius:15,alignItems:"center",backgroundColor:"rgba(255,255,255,.09)",borderWidth:1,borderColor:C.line}}><Text style={{color:C.white,fontWeight:"800"}}>G  Lanjutkan dengan Google</Text></TouchableOpacity>
-    {!!message&&<Text style={{color:"#E9D5FF",fontSize:12,lineHeight:18}}>{message}</Text>}
-    {!isSupabaseConfigured&&<Text style={{color:"#FBBF24",fontSize:11}}>Supabase belum dikonfigurasi. Isi variabel EXPO_PUBLIC_SUPABASE_URL dan EXPO_PUBLIC_SUPABASE_ANON_KEY.</Text>}
+     <TextInput value={otp} onChangeText={setOtp} keyboardType="number-pad" maxLength={6} placeholder="Kode OTP 6 digit" placeholderTextColor="#9C8EAD" style={styles.search}/>}
+    <TouchableOpacity disabled={busy} onPress={step==="email"?sendOtp:verifyOtp} style={{backgroundColor:"#8B5CF6",padding:15,borderRadius:15,alignItems:"center",opacity:busy?.6:1}}>
+     <Text style={{color:"white",fontWeight:"900"}}>{busy?"Memproses...":step==="email"?"Kirim kode OTP":"Verifikasi & masuk"}</Text>
+    </TouchableOpacity>
+    {step==="otp"&&<TouchableOpacity disabled={busy} onPress={()=>{setStep("email");setOtp("");setMessage("");}}><Text style={styles.purpleText}>Ganti email</Text></TouchableOpacity>}
+    <View style={{height:1,backgroundColor:C.line}}/>
+    <TouchableOpacity disabled={busy} onPress={googleLogin} style={{padding:14,borderRadius:15,borderWidth:1,borderColor:C.line,alignItems:"center",opacity:busy?.6:1}}>
+     <Text style={{color:C.white,fontWeight:"800"}}>G  Lanjutkan dengan Google</Text>
+    </TouchableOpacity>
+    {!!message&&<Text style={[styles.muted,{color:message.toLowerCase().includes("gagal")||message.toLowerCase().includes("valid")?"#FCA5A5":"#D8B4FE"}]}>{message}</Text>}
    </Glass>
-   <Text style={[styles.version,{textAlign:"center"}]}>Dengan melanjutkan, kamu menyetujui penggunaan TayaWidget.</Text>
-  </ScrollView>
+   {!isSupabaseConfigured&&<Text style={{color:"#FCA5A5",textAlign:"center",fontSize:12}}>Konfigurasi Supabase belum diisi (.env).</Text>}
+   <Text style={[styles.version,{textAlign:"center"}]}>Dengan melanjutkan, kamu menyetujui penggunaan layanan TayaWidget.</Text>
+  </View>
  </SafeAreaView>;
 }
 
 export default function App() {
- const [session,setSession]=useState<any>(null);
- const [authReady,setAuthReady]=useState(false);
+ const [session,setSession]=useState<Session|null>(null);
+ const [authLoading,setAuthLoading]=useState(true);
  useEffect(()=>{
-  if(!supabase){setAuthReady(true);return;}
-  supabase.auth.getSession().then(({data})=>{setSession(data.session);setAuthReady(true);});
-  const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,next)=>setSession(next));
+  if(!supabase){setAuthLoading(false);return;}
+  supabase.auth.getSession().then(({data})=>{setSession(data.session);setAuthLoading(false);});
+  const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,nextSession)=>setSession(nextSession));
   return ()=>subscription.unsubscribe();
  },[]);
+ if(authLoading)return <SafeAreaView style={styles.safe}><Text style={{color:C.white,textAlign:"center",marginTop:80}}>Memuat TayaWidget...</Text></SafeAreaView>;
+ if(!session)return <AuthScreen/>;
  const [tab,setTab]=useState<Tab>("Beranda");
  const [detail,setDetail]=useState<any>(null);
  const goSettings=()=>setTab("Pengaturan");
- if(!authReady)return <SafeAreaView style={styles.safe}><StatusBar barStyle="light-content"/><View style={{flex:1,alignItems:"center",justifyContent:"center"}}><Text style={styles.name}>TayaWidget</Text><Text style={styles.muted}>Memuat sesi...</Text></View></SafeAreaView>;
- if(!session)return <AuthScreen/>;
  return <SafeAreaView style={styles.safe}>
   <StatusBar barStyle="light-content" backgroundColor={C.bg}/>
   <TopBar onSettings={goSettings} onSearch={()=>setTab("Cari")}/>

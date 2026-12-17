@@ -10,14 +10,36 @@ TayaWidget is built with React Native + Expo. Its visual identity uses an origin
 - Existing Home, Story preview, Chat list, TayaFlame display, Search, Profile, Settings and About screens.
 - Liquid Glass-inspired blur and gradient surfaces.
 - Individual TayaFlame display per conversation (sample values only).
-- Email OTP authentication (passwordless) and Google OAuth sign-in, with persistent Supabase sessions and sign-out.
+- Email OTP sign-in and Google OAuth sign-in flow using Supabase Auth.
+- Persistent Supabase sessions and automatic profile creation on signup.
+- EAS build profiles for Android and iOS.
 - Initial Supabase schema with RLS enabled and a non-recursive conversation-membership helper.
 - App metadata, camera/photo permission descriptions, `.env.example`, and TypeScript check script.
 
 ### Important: current implementation status
-This repository is still a **UI/backend foundation**, not a launch-ready social network. The visible posts, users, chat previews, counts and streak values are demo data. The current screens do not yet implement account registration/login, email + phone OTP verification, username login, realtime messaging, media upload, or server-calculated TayaFlame. Do not advertise these as working features yet.
+This is an **early connected foundation**, not yet a launch-ready social network. Email OTP and Google sign-in flows are implemented in the app source, but they still require the matching Supabase and Google OAuth configuration and a real-device test. Feed posts, story uploads, realtime chat UI, follows, notifications, moderation and server-calculated TayaFlame are not yet implemented; existing sample users, posts, counts and streak values are demo content. Do not advertise those unfinished features as working.
 
-The registration requirements planned for the next implementation are: full name, unique username, email, phone number, password and confirmation; verify email and phone; login by email, phone or username; forgot password. Username resolution and phone verification must be implemented securely on the server and tested with the selected Supabase authentication providers. This project does not fake those verification steps.
+## Setup
+
+1. Create a Supabase project.
+2. Copy `.env.example` to `.env` and fill in the Supabase Project URL and publishable/anon key.
+3. In Supabase SQL Editor, review and run `supabase/schema.sql`. It creates the tables, RLS policies, and an auth trigger that creates a profile after signup.
+4. In Supabase Authentication > URL Configuration, add `tayawidget://auth/callback` to the allowed redirect URLs.
+5. In Supabase Authentication > Providers > Email, enable Email. Configure the email template to send the numeric token using `{{ .Token }}`. Configure a supported SMTP provider for reliable public delivery; Supabase's default email sender has low limits.
+6. In Supabase Authentication > Providers > Google, enable Google and enter the Web OAuth Client ID and Client Secret. In Google Cloud, add `https://YOUR_PROJECT_REF.supabase.co/auth/v1/callback` as the authorized redirect URI.
+7. Install dependencies and start Expo:
+
+```bash
+npm install
+npx expo install
+npx expo start
+```
+
+For a TypeScript check:
+
+```bash
+npm run typecheck
+```
 
 ## Setup
 
@@ -25,7 +47,7 @@ The registration requirements planned for the next implementation are: full name
 2. Copy `.env.example` to `.env`.
 3. Fill in the Supabase Project URL and publishable/anon key.
 4. In Supabase SQL Editor, review and run `supabase/schema.sql`.
-5. Install dependencies and start Expo:
+7. Install dependencies and start Expo:
 
 ```bash
 npm install
@@ -54,14 +76,14 @@ Each conversation has an independent streak. Tama–Yana and Tama–Ummu must ne
 
 ## Build
 
-Use Expo Application Services (EAS) after configuring the project:
+Install and configure EAS, then create Android and iOS builds:
 
 ```bash
 npx eas-cli login
-npx eas-cli build --platform all
+npx eas-cli build --platform all --profile production
 ```
 
-Publishing to app stores requires the applicable developer accounts and compliance checks.
+The `eas.json` includes development, preview and production profiles. iOS App Store distribution requires an Apple Developer account; public Android distribution requires a Google Play developer account. Store submission, privacy disclosures, age rating, review and approval are separate steps. A successful build does not mean the app is already publicly listed.
 
 ## Repository
 
@@ -80,16 +102,3 @@ Publishing to app stores requires the applicable developer accounts and complian
 ---
 
 © 2026 Tama-ID
-
-## Authentication setup (v0.3.1)
-
-This build removes phone-number/SMS authentication from the app. Users can request a one-time 6-digit email code or continue with Google.
-
-1. In Supabase Dashboard, open **Authentication → Providers → Email** and enable email sign-in.
-2. Configure SMTP for production email delivery. Supabase's default email service is suitable for limited testing and has sending limits; email OTP is not guaranteed to be unlimited or free at scale.
-3. Open **Authentication → Providers → Google**, enable Google, and enter the OAuth Client ID and Client Secret from Google Cloud Console.
-4. In Supabase **Authentication → URL Configuration**, add the app redirect URL `tayawidget://` to the allowed redirect URLs. For production, configure the exact redirect URI used by your build.
-5. Keep the Supabase URL and publishable/anon key in `.env`. Never place Google Client Secret or Supabase service-role key in the app.
-6. Install dependencies with `npm install`, then run `npx expo install expo-auth-session expo-web-browser` and test on a development build.
-
-Google OAuth requires one-time provider setup and a valid OAuth client; it is not enabled merely by adding the button. Configure the correct Google OAuth client IDs/redirect handling for the Expo native app before release.

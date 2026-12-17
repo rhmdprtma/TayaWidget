@@ -20,7 +20,7 @@
     "@react-native-async-storage/async-storage": "latest",
     "@supabase/supabase-js": "latest",
     "react-native-url-polyfill": "latest",
-    "expo-auth-session": "latest",
+    "expo-linking": "latest",
     "expo-web-browser": "latest"
   },
   "devDependencies": {
