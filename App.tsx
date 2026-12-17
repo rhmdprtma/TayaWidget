@@ -233,10 +233,15 @@ export default function App() {
   const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,nextSession)=>setSession(nextSession));
   return ()=>subscription.unsubscribe();
  },[]);
- if(authLoading)return <SafeAreaView style={styles.safe}><Text style={{color:C.white,textAlign:"center",marginTop:80}}>Memuat TayaWidget...</Text></SafeAreaView>;
- if(!session)return <AuthScreen/>;
- const [tab,setTab]=useState<Tab>("Beranda");
+
+
  const [detail,setDetail]=useState<any>(null);
+ const [tab,setTab]=useState<Tab>("Beranda");
+
+ if(authLoading)return <SafeAreaView style={styles.safe}><Text style={{color:C.white,textAlign:"center",marginTop:80}}>Memuat TayaWidget...</Text></SafeAreaView>;
+
+
+ if(!session)return <AuthScreen/>;
  const goSettings=()=>setTab("Pengaturan");
  return <SafeAreaView style={styles.safe}>
   <StatusBar barStyle="light-content" backgroundColor={C.bg}/>
