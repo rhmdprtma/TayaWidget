@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { useEffect, useMemo, useState } from "react";
 import {
   SafeAreaView, View, Text, TextInput, TouchableOpacity, ScrollView,
@@ -95,6 +96,7 @@ function Home({setTab}:any) {
 }
 function Chat({openChat}:any) {
  const [q,setQ]=useState("");
+const [streaks,setStreaks]=useState<any>({});useEffect(()=>{AsyncStorage.getItem('streaks').then(v=>{if(v)setStreaks(JSON.parse(v));});},[]);
  const filtered=useMemo(()=>chats.filter(c=>c.name.toLowerCase().includes(q.toLowerCase())),[q]);
  return <ScrollView contentContainerStyle={styles.page}>
   <ScreenTitle title="Pesan" subtitle="Percakapan dan TayaFlame kamu"/>
@@ -102,7 +104,7 @@ function Chat({openChat}:any) {
   {filtered.map(c=><TouchableOpacity key={c.id} onPress={()=>openChat(c)}><Glass style={styles.chatRow}>
     <View style={styles.chatAvatar}><Text style={{fontSize:26}}>{c.avatar}</Text><View style={styles.online}/></View>
     <View style={{flex:1,gap:4}}><Text style={styles.name}>{c.name}</Text><Text style={styles.muted} numberOfLines={1}>{c.preview}</Text></View>
-    <View style={{alignItems:"flex-end",gap:5}}><Text style={styles.muted}>{c.time}</Text><Flame n={c.streak} color={c.color}/></View>
+    <View style={{alignItems:"flex-end",gap:5}}><Text style={styles.muted}>{c.time}</Text><Flame n={streaks[c.id]?.s||0} color={c.color}/></View>
   </Glass></TouchableOpacity>)}
   <Glass style={styles.note}><Text style={styles.noteTitle}>🔥 TayaFlame</Text><Text style={styles.muted}>Setiap percakapan punya hitungan streak sendiri. Semakin tinggi level, semakin unik evolusi apinya.</Text></Glass>
  </ScrollView>;
@@ -136,11 +138,17 @@ function About() {
  </ScrollView>;
 }
 function ChatDetail({person,onBack}:any) {
+const [msg,setMsg]=useState("");
+const [list,setList]=useState<any[]>([]);
+const [streaks,setStreaks]=useState<any>({});const streak=streaks[person.id]?.s||0;const lastDay=streaks[person.id]?.d||'';
+useEffect(()=>{AsyncStorage.getItem('streaks').then(v=>{if(v){const d=JSON.parse(v);setStreaks(d);}});},[]);
+const kirim=()=>{if(msg.trim()){setList([...list,msg]);const t=new Date().toDateString();if(t!=lastDay){const y=new Date (Date.now()-86400000).toDateString();const ns=lastDay==y?streak+1:1;const baru={...streaks,[person.id]:{s:ns,d:t}};setStreaks(baru);AsyncStorage.setItem('streaks',JSON.stringify(baru));}setMsg("");}};
  return <View style={{flex:1,padding:16,gap:14}}>
-  <View style={styles.detailHeader}><TouchableOpacity onPress={onBack}><Text style={styles.purpleText}>‹ Kembali</Text></TouchableOpacity><Text style={styles.name}>{person.name}</Text><Flame n={person.streak} color={person.color}/></View>
-  <Glass style={styles.note}><Text style={styles.noteTitle}>🔥 TayaFlame {person.streak}</Text><Text style={styles.muted}>Streak ini khusus untuk percakapan kamu dengan {person.name}. Angka saat ini hanya contoh tampilan, belum dihitung dari pesan sungguhan.</Text></Glass>
+  <View style={styles.detailHeader}><TouchableOpacity onPress={onBack}><Text style={styles.purpleText}>‹ Kembali</Text></TouchableOpacity><Text style={styles.name}>{person.name}</Text><Flame n={streak} color={person.color}/></View>
+  <Glass style={styles.note}><Text style={styles.noteTitle}>🔥 TayaFlame {streak}</Text><Text style={styles.muted}>Streak ini khusus untuk percakapan kamu dengan {person.name}. Naik 1 tiap hari kamu kirim pesan, reset kalau bolong sehari.</Text></Glass>
   <View style={{flex:1,justifyContent:"center",alignItems:"center",gap:8}}><Text style={{fontSize:48}}>💬</Text><Text style={styles.name}>Percakapan dengan {person.name}</Text><Text style={styles.muted}>Chat realtime akan aktif setelah Supabase terhubung.</Text></View>
-  <Glass style={styles.composer}><Text style={styles.composerText}>Tulis pesan...</Text><Text style={{color:C.lilac,fontSize:20}}>➤</Text></Glass>
+{list.map((m,i)=>(<Text key={i} style={[styles.note,{color:'#fff',alignSelf:'flex-end',backgroundColor:'rgba(167,139,250,0.35)',borderRadius:18,overflow:'hidden',marginVertical:4,borderWidth:1,borderColor:'rgba(255,255,255,0.28)'}]}>{m+' '+String.fromCharCode(10003,10003)}</Text>))}
+  <Glass style={styles.composer}><TextInput style={styles.composerText} value={msg} onChangeText={setMsg} placeholder="Tulis pesan" /><Text style={{color:C.lilac,fontSize:20}} onPress={kirim}>➤</Text></Glass>
  </View>;
 }
 
@@ -200,7 +208,7 @@ function AuthScreen() {
   finally{setBusy(false);}
  };
  return <SafeAreaView style={styles.safe}>
-  <StatusBar barStyle="light-content" backgroundColor={C.bg}/>
+  <StatusBar barStyle="light-content" />
   <View style={{flex:1,justifyContent:"center",padding:24,gap:18}}>
    <View style={{alignItems:"center",gap:10,marginBottom:12}}><Logo size={86}/><Text style={styles.aboutBrand}>Taya<Text style={{color:C.purple}}>Widget</Text></Text><Text style={styles.muted}>Your Space, Your Identity</Text></View>
    <Glass style={{padding:20,gap:14}}>
@@ -244,7 +252,7 @@ export default function App() {
  if(!session)return <AuthScreen/>;
  const goSettings=()=>setTab("Pengaturan");
  return <SafeAreaView style={styles.safe}>
-  <StatusBar barStyle="light-content" backgroundColor={C.bg}/>
+  <StatusBar barStyle="light-content" />
   <TopBar onSettings={goSettings} onSearch={()=>setTab("Cari")}/>
   {detail?<ChatDetail person={detail} onBack={()=>setDetail(null)}/>:<View style={{flex:1}}>
    {tab==="Beranda"&&<Home setTab={setTab}/>}
