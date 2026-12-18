@@ -1,8 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   SafeAreaView, View, Text, TextInput, TouchableOpacity, ScrollView,
-  StatusBar, StyleSheet, Image, Alert, Platform
+  StatusBar, StyleSheet, Image, Alert, Platform, Animated, PanResponder
 } from "react-native";
 import { BlurView } from "expo-blur";
 import { LinearGradient } from "expo-linear-gradient";
@@ -54,14 +54,35 @@ function TopBar({onSettings,onSearch}:any) {
 }
 function BottomNav({tab,setTab}:any) {
   const items=[["Beranda","⌂"],["Chat","◌"],["Buat","＋"],["Cari","⌕"],["Profil","♙"]];
+  const [w,setW]=useState(0);
+  const iw=w/5;
+  const x=useRef(new Animated.Value(0)).current;
+  const idx=Math.max(0,items.findIndex(([n]:any)=>n===tab));
+  useEffect(()=>{ if(iw) Animated.spring(x,{toValue:idx*iw,useNativeDriver:true,bounciness:6}).start(); },[idx,iw]);
+  const pick=(px:number)=>{
+    const i=Math.min(4,Math.max(0,Math.floor(px/iw)));
+    const name=items[i][0];
+    if(name==="Buat"){ Alert.alert("Buat konten","Form postingan dan story akan diaktifkan pada tahap fitur berikutnya."); Animated.spring(x,{toValue:idx*iw,useNativeDriver:true}).start(); }
+    else setTab(name);
+  };
+  const pan=useRef(PanResponder.create({
+    onStartShouldSetPanResponder:()=>true,
+    onMoveShouldSetPanResponder:()=>true,
+    onPanResponderGrant:(e)=>{ if(iw) x.setValue(Math.min(w-iw,Math.max(0,e.nativeEvent.locationX-iw/2))); },
+    onPanResponderMove:(e)=>{ if(iw) x.setValue(Math.min(w-iw,Math.max(0,e.nativeEvent.locationX-iw/2))); },
+    onPanResponderRelease:(e)=>{ if(iw) pick(e.nativeEvent.locationX); },
+  })).current;
   return <View style={styles.navWrap}><Glass style={styles.navGlass} intensity={65}>
-    {items.map(([name,icon]:any)=> {
-      const active=tab===name;
-      return <TouchableOpacity key={name} style={styles.navItem} onPress={()=>name==="Buat"?Alert.alert("Buat konten","Form postingan dan story akan diaktifkan pada tahap fitur berikutnya."):setTab(name)}>
-        <Text style={[styles.navIcon,active&&styles.activeText,name==="Buat"&&styles.createIcon]}>{icon}</Text>
-        <Text style={[styles.navLabel,active&&styles.activeText]}>{name}</Text>
-      </TouchableOpacity>;
-    })}
+    <View style={{flex:1,flexDirection:"row"}} onLayout={e=>setW(e.nativeEvent.layout.width)} {...pan.panHandlers}>
+      {iw>0&&<Animated.View style={[styles.navPill,{width:iw-8,transform:[{translateX:Animated.add(x,4)}]}]}/>}
+      {items.map(([name,icon]:any)=>{
+        const active=tab===name;
+        return <View key={name} style={styles.navItem} pointerEvents="none">
+          <Text style={[styles.navIcon,active&&styles.activeText,name==="Buat"&&styles.createIcon]}>{icon}</Text>
+          <Text style={[styles.navLabel,active&&styles.activeText]}>{name}</Text>
+        </View>;
+      })}
+    </View>
   </Glass></View>;
 }
 function ScreenTitle({title,subtitle}:any){return <View style={{gap:4,marginBottom:5}}><Text style={styles.screenTitle}>{title}</Text>{!!subtitle&&<Text style={styles.muted}>{subtitle}</Text>}</View>}
@@ -152,7 +173,6 @@ const kirim=()=>{if(msg.trim()){setList([...list,msg]);const t=new Date().toDate
  </View>;
 }
 
-
 function AuthScreen() {
  const [email,setEmail]=useState("");
  const [otp,setOtp]=useState("");
@@ -235,19 +255,16 @@ function AuthScreen() {
 export default function App() {
  const [session,setSession]=useState<Session|null>(null);
  const [authLoading,setAuthLoading]=useState(true);
+ const [detail,setDetail]=useState<any>(null);
+ const [tab,setTab]=useState<Tab>("Beranda");
  useEffect(()=>{
   if(!supabase){setAuthLoading(false);return;}
   supabase.auth.getSession().then(({data})=>{setSession(data.session);setAuthLoading(false);});
-  const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,nextSession)=>setSession(nextSession));
+  const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,newSession)=>{setSession(newSession);setAuthLoading(false);});
   return ()=>subscription.unsubscribe();
  },[]);
 
-
- const [detail,setDetail]=useState<any>(null);
- const [tab,setTab]=useState<Tab>("Beranda");
-
  if(authLoading)return <SafeAreaView style={styles.safe}><Text style={{color:C.white,textAlign:"center",marginTop:80}}>Memuat TayaWidget...</Text></SafeAreaView>;
-
 
  if(!session)return <AuthScreen/>;
  const goSettings=()=>setTab("Pengaturan");
@@ -278,7 +295,7 @@ const styles=StyleSheet.create({
  storyCircle:{width:62,height:62,borderRadius:31,borderWidth:2,borderColor:"#C084FC",backgroundColor:"rgba(168,85,247,0.18)",alignItems:"center",justifyContent:"center"},storyName:{color:"#E9D5FF",fontSize:10,marginTop:5},
  composer:{padding:13,flexDirection:"row",alignItems:"center",gap:10,borderRadius:24},composerText:{color:"#C7B9D5",fontSize:13,flex:1},
  post:{padding:13,gap:12,borderRadius:23},postHead:{flexDirection:"row",alignItems:"center",gap:10},avatar:{width:42,height:42,borderRadius:22,backgroundColor:"#32164C",borderWidth:1.5,borderColor:"#C084FC",alignItems:"center",justifyContent:"center"},name:{color:C.white,fontWeight:"800",fontSize:14},muted:{color:C.muted,fontSize:11,lineHeight:16},postCaption:{color:"#F5ECFF",fontSize:14},postArt:{height:155,borderRadius:15,alignItems:"center",justifyContent:"center",borderWidth:1,borderColor:"rgba(216,180,254,.4)"},postArtLabel:{color:"#E9D5FF",fontSize:15,fontWeight:"900",letterSpacing:3,marginTop:4},postActions:{flexDirection:"row",justifyContent:"space-between"},action:{color:"#E9D5FF",fontWeight:"700",fontSize:12},
- navWrap:{paddingHorizontal:10,paddingTop:7,paddingBottom:6,backgroundColor:"rgba(8,6,17,.65)"},navGlass:{height:62,borderRadius:22,flexDirection:"row",alignItems:"center",justifyContent:"space-around"},navItem:{flex:1,alignItems:"center",justifyContent:"center",gap:1},navIcon:{color:"#D1C3DF",fontSize:23},navLabel:{color:"#C4B5D3",fontSize:9},activeText:{color:"#D8B4FE"},createIcon:{fontSize:30,color:"#E9D5FF"},
+ navWrap:{paddingHorizontal:10,paddingTop:7,paddingBottom:6,backgroundColor:"rgba(8,6,17,.65)"},navGlass:{height:62,borderRadius:22,flexDirection:"row",alignItems:"center",justifyContent:"space-around"},navPill:{position:"absolute",top:6,bottom:6,borderRadius:17,backgroundColor:"rgba(216,180,254,0.22)",borderWidth:1,borderColor:"rgba(255,255,255,0.45)"},navItem:{flex:1,alignItems:"center",justifyContent:"center",gap:1},navIcon:{color:"#D1C3DF",fontSize:23},navLabel:{color:"#C4B5D3",fontSize:9},activeText:{color:"#D8B4FE"},createIcon:{fontSize:30,color:"#E9D5FF"},
  screenTitle:{color:C.white,fontSize:27,fontWeight:"900"},search:{color:"white",backgroundColor:"rgba(255,255,255,.08)",borderColor:C.line,borderWidth:1,borderRadius:16,paddingHorizontal:15,paddingVertical:13,fontSize:14},
  chatRow:{padding:12,flexDirection:"row",alignItems:"center",gap:11,borderRadius:19},chatAvatar:{width:52,height:52,borderRadius:27,backgroundColor:"rgba(168,85,247,.18)",borderWidth:1.5,borderColor:"#C084FC",alignItems:"center",justifyContent:"center"},online:{position:"absolute",right:0,bottom:1,width:11,height:11,borderRadius:6,backgroundColor:"#4ADE80",borderWidth:2,borderColor:"#1A1025"},note:{padding:16,gap:8,borderRadius:20},noteTitle:{color:"#E9D5FF",fontSize:16,fontWeight:"900"},profileCover:{height:130,borderRadius:22,padding:17,alignItems:"flex-end",justifyContent:"space-between",borderWidth:1,borderColor:C.line},coverLabel:{color:"#E9D5FF",fontSize:9,letterSpacing:2,fontWeight:"900"},profileCard:{alignItems:"center",padding:18,marginTop:-2,gap:6},bigAvatar:{width:100,height:100,borderRadius:50,backgroundColor:"#32164C",borderWidth:3,borderColor:"#C084FC",alignItems:"center",justifyContent:"center"},profileName:{color:"white",fontSize:21,fontWeight:"900"},profileBio:{color:"#E9D5FF",textAlign:"center",lineHeight:20,marginVertical:3},outlineButton:{borderWidth:1,borderColor:"#C084FC",paddingHorizontal:22,paddingVertical:8,borderRadius:20,marginTop:4},outlineText:{color:"#E9D5FF",fontWeight:"800"},stats:{flexDirection:"row",justifyContent:"space-around",padding:16,backgroundColor:"rgba(255,255,255,.07)",borderRadius:18},statNum:{color:"white",fontSize:20,fontWeight:"900"},settingRow:{padding:14,flexDirection:"row",alignItems:"center",gap:12,borderRadius:18},settingIcon:{fontSize:22,color:C.lilac,width:30,textAlign:"center"},version:{color:"#8E809E",fontSize:10,textAlign:"center",marginTop:5},aboutBrand:{color:"white",fontSize:29,fontWeight:"900"},creditName:{color:"white",fontSize:17,fontWeight:"900"},hairline:{height:1,backgroundColor:"rgba(255,255,255,.16)",marginVertical:5},detailHeader:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",paddingVertical:8},quote:{flexDirection:"row",gap:10,alignItems:"center",backgroundColor:"rgba(255,255,255,.08)",padding:12,borderRadius:14},quoteText:{color:"#F3E8FF",fontStyle:"italic"}
 });
