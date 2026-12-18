@@ -27,6 +27,12 @@
     },
     "web": {
       "bundler": "metro"
+    },
+    "owner": "rhmdprtma",
+    "extra": {
+      "eas": {
+        "projectId": "fb9dd709-908a-4141-b8b1-b56f3d6dca0f"
+      }
     }
   }
 }
